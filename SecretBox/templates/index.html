@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SecretBox</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <style>
+    :root { --accent: #e879a0; --accent-h: #d1477a; }
+    #sideNav .nav-link { color: var(--bs-body-color); border-radius: 0.5rem; padding: .6rem 1rem; }
+    #sideNav .nav-link:hover { background: var(--bs-secondary-bg); }
+    #sideNav .nav-link.active { background: var(--accent); color: #fff !important; }
+    .btn-accent { background: var(--accent); color: #fff; border: none; }
+    .btn-accent:hover { background: var(--accent-h); color: #fff; }
+    .token-box { font-family: 'Courier New', monospace; font-size: .85rem;
+      word-break: break-all; border: 1px solid var(--bs-border-color);
+      border-radius: .375rem; padding: .65rem .9rem; background: var(--bs-body-bg); }
+    .badge-active  { background: #22c55e !important; }
+    .badge-used    { background: #e879a0 !important; }
+    .badge-expired { background: #f59e0b !important; }
+    .badge-deleted { background: #ef4444 !important; }
+    #toast-wrap { position:fixed; bottom:1.5rem; right:1.5rem; z-index:9999;
+      display:flex; flex-direction:column; gap:.5rem; }
+    .cv-toast { padding:.7rem 1.1rem; border-radius:.5rem; color:#fff; font-size:.9rem;
+      box-shadow:0 4px 14px rgba(0,0,0,.3); display:flex; align-items:center; gap:.5rem;
+      animation: fadeIn .2s ease; }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+    #overlay { position:fixed;inset:0;background:rgba(0,0,0,.45);
+      display:none;align-items:center;justify-content:center;z-index:9990; }
+    .auth-wrap { min-height:100vh;display:flex;align-items:center;justify-content:center;padding:1rem; }
+    .h-card { transition: box-shadow .15s; }
+    .h-card:hover { box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+    .usage-tbl td, .usage-tbl th { font-size:.78rem; vertical-align: middle; }
+
+    .nav-pills .nav-link.active {
+      background-color: #e879a0 !important;
+    }
+    .nav-pills .nav-link:not(.active) {
+      color: #e879a0 !important;
+    }
+  </style>
+  </style>
+</head>
+<body>
+
+<div id="overlay"><div class="spinner-border text-light" style="width:3rem;height:3rem"></div></div>
+<div id="toast-wrap"></div>
+
+<!-- AUTH -->
+<div id="authView" style="display:none">
+  <div class="auth-wrap">
+    <div class="card shadow-lg" style="width:430px;max-width:95vw">
+      <div class="card-header text-center py-4">
+        <h3 class="mb-1"><i class="bi bi-shield-lock-fill me-2" style="color:#e879a0"></i>SecretBox</h3>
+        <small class="text-muted">Cifrado seguro · RSA-2048 + AES-256-GCM</small>
+      </div>
+      <div class="card-body p-4">
+        <ul class="nav nav-pills nav-justified mb-4" id="authTabs">
+          <li class="nav-item"><a class="nav-link active" href="#" onclick="showAuthTab('login');return false">Iniciar sesión</a></li>
+          <li class="nav-item"><a class="nav-link" href="#" onclick="showAuthTab('register');return false">Crear cuenta</a></li>
+        </ul>
+        <div id="loginForm">
+          <div class="mb-3"><label class="form-label">Usuario</label>
+            <input id="lUser" type="text" class="form-control" placeholder="Tu usuario"></div>
+          <div class="mb-3"><label class="form-label">Contraseña</label>
+            <input id="lPass" type="password" class="form-control" placeholder="Tu contraseña"></div>
+          <div id="lErr" class="alert alert-danger py-2 mb-3" style="display:none"></div>
+          <button class="btn btn-accent w-100" onclick="doLogin()">
+            <i class="bi bi-box-arrow-in-right me-1"></i>Ingresar</button>
+        </div>
+        <div id="registerForm" style="display:none">
+          <div class="mb-3"><label class="form-label">Usuario *</label>
+            <input id="rUser" type="text" class="form-control" placeholder="Mínimo 3 caracteres"></div>
+          <div class="mb-3"><label class="form-label">Correo <span class="text-muted small">(opcional)</span></label>
+            <input id="rEmail" type="email" class="form-control" placeholder="escribe tu correo"></div>
+          <div class="mb-3"><label class="form-label">Contraseña *</label>
+            <input id="rPass" type="password" class="form-control" placeholder="Mínimo 8 caracteres"></div>
+          <div class="mb-3"><label class="form-label">Confirmar contraseña</label>
+            <input id="rPass2" type="password" class="form-control" placeholder="Repite la contraseña"></div>
+          <div id="rErr" class="alert alert-danger py-2 mb-3" style="display:none"></div>
+          <button class="btn btn-accent w-100" onclick="doRegister()">
+            <i class="bi bi-person-plus-fill me-1"></i>Crear cuenta</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="mainApp" style="display:none">
+  <nav class="navbar sticky-top px-4 py-2" style="background:var(--bs-body-bg);border-bottom:1px solid var(--bs-border-color);">
+    <span class="navbar-brand fw-bold mb-0">
+      <i class="bi bi-shield-lock-fill me-2" style="color:#e879a0"></i>SecretBox
+    </span>
+    <div class="d-flex align-items-center gap-2">
+      <span class="text-muted small d-none d-sm-inline">
+        <i class="bi bi-person-circle me-1"></i><span id="navUser"></span>
+      </span>
+      <button class="btn btn-sm btn-outline-secondary" onclick="toggleDark()">
+        <i class="bi bi-circle-half"></i>
+      </button>
+      <button class="btn btn-sm btn-outline-danger" onclick="doLogout()">
+        <i class="bi bi-box-arrow-right me-1"></i>Salir
+      </button>
+    </div>
+  </nav>
+
+  <div class="container-fluid px-3 px-lg-4 py-4">
+    <div class="row g-4">
+      <div class="col-12 col-lg-2">
+        <nav class="nav flex-lg-column nav-pills gap-1" id="sideNav">
+          <button class="nav-link active text-start" onclick="showTab('encrypt')">
+            <i class="bi bi-lock-fill me-2"></i>Cifrar texto</button>
+          <button class="nav-link text-start" onclick="showTab('decrypt')">
+            <i class="bi bi-unlock-fill me-2"></i>Descifrar</button>
+          <button class="nav-link text-start" onclick="showTab('history')">
+            <i class="bi bi-clock-history me-2"></i>Historial</button>
+          <button class="nav-link text-start" onclick="showTab('help')">
+            <i class="bi bi-question-circle-fill me-2"></i>Ayuda</button>
+        </nav>
+      </div>
+
+      <div class="col-12 col-lg-10">
+
+        <!-- ENCRYPT -->
+        <div id="tab-encrypt">
+          <h4 class="mb-4"><i class="bi bi-lock-fill me-2" style="color:#e879a0"></i>Cifrar texto</h4>
+          <div class="card"><div class="card-body">
+            <div class="mb-3">
+              <label class="form-label fw-semibold">Etiqueta <span class="text-muted fw-normal small">(opcional)</span></label>
+              <input id="encLabel" type="text" class="form-control" placeholder="ej. Credenciales DB...">
+            </div>
+            <div class="mb-4">
+              <label class="form-label fw-semibold">Texto a cifrar *</label>
+              <textarea id="encText" class="form-control" rows="7" placeholder="Escribe o pega el texto aquí..."></textarea>
+            </div>
+            <button class="btn btn-accent px-4" onclick="doEncrypt()">
+              <i class="bi bi-lock-fill me-2"></i>Cifrar texto</button>
+          </div></div>
+
+          <div id="encResult" class="mt-4" style="display:none">
+            <div class="card border-success">
+              <div class="card-header d-flex align-items-center gap-2 bg-success bg-opacity-25 text-success fw-semibold">
+                <i class="bi bi-check-circle-fill"></i>¡Texto cifrado exitosamente!
+              </div>
+              <div class="card-body">
+                <p class="text-muted mb-2 small">Tu token de acceso (válido 24h · un solo uso):</p>
+                <div class="d-flex gap-2 align-items-center mb-3">
+                  <div class="token-box flex-grow-1" id="genToken">—</div>
+                  <button class="btn btn-outline-secondary flex-shrink-0" onclick="copyId('genToken')">
+                    <i class="bi bi-clipboard"></i></button>
+                </div>
+                <div class="small text-muted mb-3">
+                  <i class="bi bi-clock me-1"></i>Expira: <span id="encExpiry"></span>
+                </div>
+                <div class="alert alert-warning py-2 mb-3">
+                  <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                  Guarda este token. Después de usarlo <strong>una vez</strong> quedará inválido.
+                </div>
+                <button class="btn btn-sm btn-outline-secondary" onclick="showTab('history')" style="border-color:#e879a0;color:#e879a0">
+                  <i class="bi bi-clock-history me-1"></i>Ver en historial</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="encDup" class="mt-4" style="display:none">
+            <div class="alert alert-warning">
+              <i class="bi bi-exclamation-triangle-fill me-2"></i>Ya tienes este texto cifrado. Token existente:
+              <div class="d-flex gap-2 mt-2">
+                <div class="token-box flex-grow-1 small" id="dupToken">—</div>
+                <button class="btn btn-sm btn-outline-secondary" onclick="copyId('dupToken')">
+                  <i class="bi bi-clipboard"></i></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- DECRYPT -->
+        <div id="tab-decrypt" style="display:none">
+          <h4 class="mb-4"><i class="bi bi-unlock-fill me-2" style="color:#e879a0"></i>Descifrar con token</h4>
+          <div class="card"><div class="card-body">
+            <label class="form-label fw-semibold">Token de acceso</label>
+            <div class="d-flex gap-2">
+              <input id="decTok" type="text" class="form-control font-monospace" placeholder="Pega el token aquí">
+              <button class="btn btn-accent flex-shrink-0" onclick="doDecrypt()">
+                <i class="bi bi-unlock-fill me-1"></i>Descifrar</button>
+            </div>
+            <div class="form-text">El token es de un solo uso. Al descifrar quedará inválido.</div>
+          </div></div>
+
+          <div id="decResult" class="mt-4" style="display:none">
+            <div class="card" style="border-color:#e879a0">
+              <div class="card-header fw-semibold" style="background:rgba(232,121,160,0.15);color:#e879a0">
+                <i class="bi bi-file-text-fill me-2"></i>Texto descifrado
+              </div>
+              <div class="card-body">
+                <div class="row g-3 mb-3 small text-muted">
+                  <div class="col-auto"><i class="bi bi-person me-1"></i>Cifrado por: <strong id="decOwner" class="text-body"></strong></div>
+                  <div class="col-auto"><i class="bi bi-calendar me-1"></i>Fecha: <span id="decDate"></span></div>
+                  <div class="col-auto" id="decLblWrap" style="display:none">
+                    <i class="bi bi-tag me-1"></i>Etiqueta: <span id="decLbl"></span></div>
+                </div>
+                <label class="form-label small text-muted">Texto original:</label>
+                <div class="p-3 border rounded" id="decPT" style="white-space:pre-wrap;word-break:break-word"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="decErr" class="mt-4" style="display:none">
+            <div class="alert alert-danger">
+              <i class="bi bi-x-circle-fill me-2"></i><span id="decErrMsg"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- HISTORY -->
+        <div id="tab-history" style="display:none">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+            <h4 class="mb-0"><i class="bi bi-clock-history me-2" style="color:#e879a0"></i>Mi historial</h4>
+            <div class="d-flex gap-2">
+              <button class="btn btn-sm btn-outline-secondary" onclick="loadHistory()"><i class="bi bi-arrow-clockwise"></i></button>
+              <a href="/api/history/export" class="btn btn-sm btn-outline-success">
+                <i class="bi bi-download me-1"></i>Exportar CSV</a>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 align-items-center mb-4">
+            <button class="btn btn-sm btn-accent filter-btn" onclick="setFilter('all',this)">Todos</button>
+            <button class="btn btn-sm btn-outline-secondary filter-btn" onclick="setFilter('active',this)">Activos</button>
+            <button class="btn btn-sm btn-outline-secondary filter-btn" onclick="setFilter('used',this)">Usados</button>
+            <button class="btn btn-sm btn-outline-secondary filter-btn" onclick="setFilter('expired',this)">Expirados</button>
+            <button class="btn btn-sm btn-outline-secondary filter-btn" onclick="setFilter('deleted',this)">Eliminados</button>
+            <div class="form-check ms-2 my-auto small">
+              <input class="form-check-input" type="checkbox" id="chkDel" onchange="loadHistory()">
+              <label class="form-check-label" for="chkDel">Incluir eliminados</label>
+            </div>
+          </div>
+          <div id="histWrap">
+            <div class="text-center py-5 text-muted">
+              <div class="spinner-border spinner-border-sm me-2"></div>Cargando...
+            </div>
+          </div>
+        </div>
+
+        <!-- HELP -->
+        <div id="tab-help" style="display:none">
+          <h4 class="mb-4"><i class="bi bi-question-circle-fill me-2" style="color:#e879a0"></i>Ayuda</h4>
+          <div class="row g-4">
+            <div class="col-md-6"><div class="card h-100"><div class="card-body">
+              <h5 class="card-title"><i class="bi bi-1-circle-fill me-2" style="color:#e879a0"></i>Cómo cifrar</h5>
+              <ol class="mt-2">
+                <li>Ve a <strong>Cifrar texto</strong>.</li>
+                <li>Escribe una etiqueta opcional.</li>
+                <li>Escribe o pega el texto.</li>
+                <li>Haz clic en <strong>Cifrar texto</strong>.</li>
+                <li>Copia el token y envíalo al destinatario.</li>
+              </ol>
+            </div></div></div>
+            <div class="col-md-6"><div class="card h-100"><div class="card-body">
+              <h5 class="card-title"><i class="bi bi-2-circle-fill me-2" style="color:#e879a0"></i>Cómo descifrar</h5>
+              <ol class="mt-2">
+                <li>Ve a <strong>Descifrar</strong>.</li>
+                <li>Pega el token recibido.</li>
+                <li>Haz clic en <strong>Descifrar</strong>.</li>
+                <li>Verás el texto con quién lo cifró y cuándo.</li>
+              </ol>
+              <div class="alert alert-warning py-2 mt-3 small">
+                <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                El token solo puede usarse una vez.
+              </div>
+            </div></div></div>
+            <div class="col-12">
+              <div class="alert" style="background:rgba(232,121,160,0.15);border-color:#e879a0;color:inherit">
+                <i class="bi bi-info-circle-fill me-2" style="color:#e879a0"></i>
+                Los tokens expiran en 24 horas. Si es inválido, expirado o ya fue usado, el sistema siempre mostrará "Token inválido" para no dar pistas a atacantes.
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal texto original -->
+<div class="modal fade" id="ptModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-eye-fill me-2" style="color:#e879a0"></i>Texto original</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="p-3 border rounded" id="ptContent" style="white-space:pre-wrap;word-break:break-word;max-height:60vh;overflow-y:auto"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+let me = null, allHist = [], currFilt = 'all';
+
+document.addEventListener('DOMContentLoaded', () => {
+  const dark = localStorage.getItem('cvDark') !== 'false';
+  document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+  document.getElementById('lPass').addEventListener('keydown', e => { if(e.key==='Enter') doLogin(); });
+  document.getElementById('decTok').addEventListener('keydown', e => { if(e.key==='Enter') doDecrypt(); });
+  checkAuth();
+});
+
+async function checkAuth() {
+  try {
+    const r = await fetch('/api/me');
+    const d = await r.json();
+    if (d.authenticated) { me = d.user; showMain(); }
+    else showAuth();
+  } catch { showAuth(); }
+}
+
+function showAuth() {
+  document.getElementById('authView').style.display = '';
+  document.getElementById('mainApp').style.display  = 'none';
+}
+
+function showMain() {
+  document.getElementById('authView').style.display = 'none';
+  document.getElementById('mainApp').style.display  = '';
+  document.getElementById('navUser').textContent    = me.username;
+  showTab('encrypt');
+}
+
+function showAuthTab(t) {
+  document.querySelectorAll('#authTabs .nav-link').forEach((b,i) =>
+    b.classList.toggle('active', (i===0&&t==='login')||(i===1&&t==='register')));
+  document.getElementById('loginForm').style.display    = t==='login'    ? '' : 'none';
+  document.getElementById('registerForm').style.display = t==='register' ? '' : 'none';
+}
+
+async function doLogin() {
+  const u = v('lUser'), p = v('lPass'), el = document.getElementById('lErr');
+  el.style.display = 'none';
+  if (!u || !p) { showErr(el,'Completa todos los campos'); return; }
+  loading(true);
+  try {
+    const r = await post('/api/login', {username:u, password:p});
+    const d = await r.json();
+    if (!r.ok) showErr(el, d.error || 'Error al ingresar');
+    else { me = d.user; showMain(); }
+  } catch { showErr(el,'Error de conexión'); }
+  finally { loading(false); }
+}
+
+async function doRegister() {
+  const u=v('rUser'),em=v('rEmail'),p=v('rPass'),p2=v('rPass2');
+  const el = document.getElementById('rErr');
+  el.style.display = 'none';
+  if (!u||!p) { showErr(el,'Completa los campos obligatorios'); return; }
+  if (p!==p2) { showErr(el,'Las contraseñas no coinciden'); return; }
+  loading(true);
+  try {
+    const r = await post('/api/register', {username:u, email:em, password:p});
+    const d = await r.json();
+    if (!r.ok) showErr(el, d.error || 'Error al registrarse');
+    else { me = d.user; showMain(); toast('¡Cuenta creada!','success'); }
+  } catch { showErr(el,'Error de conexión'); }
+  finally { loading(false); }
+}
+
+async function doLogout() {
+  await fetch('/api/logout', {method:'POST'});
+  me = null; allHist = [];
+  ['encText','encLabel','decTok'].forEach(id => document.getElementById(id).value='');
+  ['encResult','encDup','decResult','decErr'].forEach(id => hide(id));
+  showAuth();
+}
+
+async function doEncrypt() {
+  const text=document.getElementById('encText').value, label=v('encLabel');
+  if (!text.trim()) { toast('Escribe el texto a cifrar','warning'); return; }
+  hide('encResult'); hide('encDup');
+  loading(true);
+  try {
+    const r = await post('/api/encrypt', {text, label});
+    const d = await r.json();
+    if (r.status===409 && d.duplicate) {
+      document.getElementById('dupToken').textContent = d.existing_token;
+      show('encDup'); toast('Este texto ya fue cifrado','warning'); return;
+    }
+    if (!r.ok) { toast(d.error||'Error al cifrar','danger'); return; }
+    document.getElementById('genToken').textContent  = d.token;
+    document.getElementById('encExpiry').textContent = fmt(d.expires_at);
+    show('encResult');
+    document.getElementById('encText').value  = '';
+    document.getElementById('encLabel').value = '';
+    toast('¡Texto cifrado correctamente!','success');
+  } catch { toast('Error de conexión','danger'); }
+  finally { loading(false); }
+}
+
+async function doDecrypt() {
+  const token = v('decTok');
+  if (!token) { toast('Ingresa el token','warning'); return; }
+  hide('decResult'); hide('decErr');
+  loading(true);
+  try {
+    const r = await post('/api/decrypt', {token});
+    const d = await r.json();
+    if (!r.ok) {
+      document.getElementById('decErrMsg').textContent = d.error||'Token inválido';
+      show('decErr'); return;
+    }
+    document.getElementById('decOwner').textContent = d.owner;
+    document.getElementById('decDate').textContent  = fmt(d.created_at);
+    document.getElementById('decPT').textContent    = d.plaintext;
+    if (d.label) { document.getElementById('decLbl').textContent=d.label; show('decLblWrap'); }
+    else hide('decLblWrap');
+    show('decResult');
+    document.getElementById('decTok').value = '';
+  } catch { document.getElementById('decErrMsg').textContent='Error de conexión'; show('decErr'); }
+  finally { loading(false); }
+}
+
+async function loadHistory() {
+  const inc = document.getElementById('chkDel').checked;
+  loading(true);
+  try {
+    const r = await fetch(`/api/history?deleted=${inc}`);
+    allHist  = await r.json();
+    renderHist(allHist, currFilt);
+  } catch { toast('Error al cargar historial','danger'); }
+  finally { loading(false); }
+}
+
+function setFilter(f, btn) {
+  currFilt = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.className='btn btn-sm btn-outline-secondary filter-btn');
+  btn.className = 'btn btn-sm btn-accent filter-btn';
+  renderHist(allHist, f);
+}
+
+function renderHist(data, f) {
+  const wrap = document.getElementById('histWrap');
+  const list = f==='all' ? data : data.filter(t => t.status===f);
+  if (!list.length) {
+    wrap.innerHTML=`<div class="text-center py-5 text-muted">
+      <i class="bi bi-inbox fs-2 d-block mb-2"></i>No hay registros</div>`;
+    return;
+  }
+  const sl = {active:'Activo',used:'Usado',expired:'Expirado',deleted:'Eliminado'};
+  wrap.innerHTML = list.map(t => `
+    <div class="card mb-3 h-card ${t.is_deleted?'opacity-75':''}">
+      <div class="card-body">
+        <div class="row g-2 align-items-start">
+          <div class="col">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+              <span class="badge badge-${t.status}">${sl[t.status]||t.status}</span>
+              ${t.label?`<span class="fw-semibold">${esc(t.label)}</span>`:'<span class="text-muted small">Sin etiqueta</span>'}
+            </div>
+            <div class="small text-muted mb-2">
+              <i class="bi bi-calendar me-1"></i>${fmt(t.created_at)}
+              &nbsp;·&nbsp;<i class="bi bi-hourglass me-1"></i>Expira: ${fmt(t.expires_at)}
+              &nbsp;·&nbsp;<i class="bi bi-check-circle text-success me-1"></i>${t.success_uses} éxito(s)
+              &nbsp;·&nbsp;<i class="bi bi-x-circle text-danger me-1"></i>${t.failed_attempts} fallido(s)
+            </div>
+            ${!t.is_deleted && t.token ? `
+              <div class="d-flex gap-2 align-items-center" style="max-width:640px">
+                <div class="token-box flex-grow-1 small" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${t.token}</div>
+                <button class="btn btn-sm btn-outline-secondary flex-shrink-0" onclick="copyText('${t.token}')">
+                  <i class="bi bi-clipboard"></i></button>
+              </div>` : t.is_deleted ? '<span class="badge bg-secondary">Contenido oculto</span>' : ''}
+          </div>
+          <div class="col-auto d-flex flex-column gap-1">
+            ${!t.is_deleted ? `
+              <button class="btn btn-sm btn-outline-info" onclick="viewPT(${t.id})" title="Ver texto"><i class="bi bi-eye"></i></button>
+              <button class="btn btn-sm btn-outline-danger" onclick="softDel(${t.id})" title="Eliminar"><i class="bi bi-trash"></i></button>
+            ` : `
+              <button class="btn btn-sm btn-outline-secondary" onclick="restoreRec(${t.id})" title="Restaurar"><i class="bi bi-arrow-counterclockwise"></i></button>
+            `}
+            ${t.usages.length>0 ? `
+              <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#usg-${t.id}">
+                <i class="bi bi-list-ul"></i></button>` : ''}
+          </div>
+        </div>
+        ${t.usages.length>0 ? `
+          <div class="collapse mt-3" id="usg-${t.id}">
+            <table class="table table-sm usage-tbl mb-0">
+              <thead><tr><th>Fecha</th><th>Estado</th><th>IP</th><th>Dispositivo</th><th>Navegador</th><th>SO</th></tr></thead>
+              <tbody>${t.usages.map(u=>`
+                <tr class="${u.success?'':'table-danger'}">
+                  <td>${fmt(u.used_at)}</td>
+                  <td>${u.success?'<span class="badge bg-success">OK</span>':'<span class="badge bg-danger">Fallido</span>'}</td>
+                  <td>${u.ip||'—'}</td><td>${u.device||'—'}</td><td>${u.browser||'—'}</td><td>${u.os||'—'}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>` : ''}
+      </div>
+    </div>`).join('');
+}
+
+async function softDel(id) {
+  if (!confirm('¿Eliminar este registro?')) return;
+  loading(true);
+  try {
+    const r = await fetch(`/api/history/${id}/delete`,{method:'POST'});
+    if (r.ok) { toast('Registro eliminado','success'); loadHistory(); }
+    else toast('Error al eliminar','danger');
+  } finally { loading(false); }
+}
+
+async function restoreRec(id) {
+  loading(true);
+  try {
+    const r = await fetch(`/api/history/${id}/restore`,{method:'POST'});
+    if (r.ok) { toast('Registro restaurado','success'); loadHistory(); }
+    else toast('Error','danger');
+  } finally { loading(false); }
+}
+
+async function viewPT(id) {
+  loading(true);
+  try {
+    const r = await fetch(`/api/history/${id}/plaintext`);
+    const d = await r.json();
+    if (r.ok) { document.getElementById('ptContent').textContent=d.plaintext;
+      new bootstrap.Modal(document.getElementById('ptModal')).show(); }
+    else toast(d.error||'Error','danger');
+  } finally { loading(false); }
+}
+
+function showTab(t) {
+  ['encrypt','decrypt','history','help'].forEach(id =>
+    document.getElementById('tab-'+id).style.display = id===t?'':'none');
+  document.querySelectorAll('#sideNav button').forEach((b,i) =>
+    b.classList.toggle('active',['encrypt','decrypt','history','help'][i]===t));
+  if (t==='history') loadHistory();
+}
+
+function copyId(id)   { copyText(document.getElementById(id).textContent); }
+function copyText(tx) {
+  navigator.clipboard.writeText(tx)
+    .then(()=>toast('Token copiado','success'))
+    .catch(()=>{ const el=document.createElement('textarea');
+      el.value=tx; document.body.appendChild(el); el.select();
+      document.execCommand('copy'); document.body.removeChild(el);
+      toast('Token copiado','success'); });
+}
+
+function toggleDark() {
+  const cur = document.documentElement.getAttribute('data-bs-theme')==='dark';
+  document.documentElement.setAttribute('data-bs-theme', cur?'light':'dark');
+  localStorage.setItem('cvDark', !cur);
+}
+
+function fmt(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso.endsWith('Z')?iso:iso+'Z');
+  return d.toLocaleString('es-GT',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function v(id)      { return (document.getElementById(id).value||'').trim(); }
+function show(id)   { document.getElementById(id).style.display=''; }
+function hide(id)   { document.getElementById(id).style.display='none'; }
+function loading(b) { document.getElementById('overlay').style.display=b?'flex':'none'; }
+function showErr(el,msg){ el.textContent=msg; el.style.display=''; }
+
+function post(url, body) {
+  return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+}
+
+function toast(msg, type='info') {
+  const c={success:'#22c55e',danger:'#ef4444',warning:'#f59e0b',info:'#e879a0'};
+  const ic={success:'check-circle-fill',danger:'x-circle-fill',warning:'exclamation-triangle-fill',info:'info-circle-fill'};
+  const el=document.createElement('div');
+  el.className='cv-toast';
+  el.style.background=c[type]||c.info;
+  el.innerHTML=`<i class="bi bi-${ic[type]||ic.info}"></i>${esc(msg)}`;
+  document.getElementById('toast-wrap').appendChild(el);
+  setTimeout(()=>el.remove(),3600);
+}
+</script>
+</body>
+</html>
